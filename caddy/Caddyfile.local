@@ -1,0 +1,8 @@
+# Lokal geliştirme için SSL olmadan Caddy testi (port 8090)
+:8090 {
+	encode zstd gzip
+	reverse_proxy router-api:8080 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.host}
+	}
+}

@@ -1,0 +1,26 @@
+{
+	email {$ACME_EMAIL:devops@plusclouds.com}
+
+	# On-Demand TLS güvenlik kapısı:
+	# Caddy, herhangi bir yeni domain için SSL sertifikası çıkarmadan önce
+	# router-api'ye sorar. Yalnızca DB'de kayıtlı & onaylı domain'lere 200 döner.
+	on_demand_tls {
+		ask http://router-api:8080/internal/tls/allow
+	}
+}
+
+# Tüm kayıtlı müşteri CNAME domain'lerini (örn. go.musteri.com) ve
+# ana hedefi (ai-marketing.plusclouds.com) dinamik HTTPS ile karşıla
+https:// {
+	tls {
+		on_demand
+	}
+
+	encode zstd gzip
+
+	reverse_proxy router-api:8080 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Real-IP {http.request.remote.host}
+	}
+}
