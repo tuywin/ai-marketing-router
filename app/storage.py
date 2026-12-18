@@ -159,6 +159,33 @@ class RouterStore:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (host, slug)
                 );
+
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    host TEXT DEFAULT '',
+                    slug TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    campaign_tag TEXT DEFAULT '',
+                    utm_source TEXT DEFAULT '',
+                    utm_medium TEXT DEFAULT '',
+                    utm_campaign TEXT DEFAULT '',
+                    ref TEXT DEFAULT '',
+                    cta_label TEXT DEFAULT '',
+                    target_url TEXT DEFAULT '',
+                    lead_name TEXT DEFAULT '',
+                    lead_email TEXT DEFAULT '',
+                    lead_phone TEXT DEFAULT '',
+                    lead_company TEXT DEFAULT '',
+                    lead_note TEXT DEFAULT '',
+                    crm_synced INTEGER NOT NULL DEFAULT 0,
+                    crm_account_id TEXT DEFAULT '',
+                    crm_opportunity_id TEXT DEFAULT '',
+                    crm_flow_item_id TEXT DEFAULT '',
+                    crm_error TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_events_slug_type ON events (slug, event_type);
+                CREATE INDEX IF NOT EXISTS idx_events_campaign ON events (campaign_tag);
                 """
             )
 
@@ -447,6 +474,134 @@ class RouterStore:
             deleted = cur.rowcount > 0
         self.cache.delete(self.cache.page_key(clean_host, clean_slug))
         return deleted
+
+    # --- TRACKING & FUNNEL EVENTS (Component 3) ---
+    def log_event(self, host: str, ev: dict[str, Any]) -> dict[str, Any]:
+        clean_host = normalize_host(host) if host else ""
+        clean_slug = _clean_slug(str(ev.get("slug", "")))
+        now = _now_iso()
+        with self._conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO events (
+                    host, slug, event_type, campaign_tag, utm_source, utm_medium, utm_campaign,
+                    ref, cta_label, target_url, lead_name, lead_email, lead_phone, lead_company,
+                    lead_note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_host,
+                    clean_slug,
+                    str(ev.get("event_type", "")),
+                    str(ev.get("campaign_tag", "")),
+                    str(ev.get("utm_source", "")),
+                    str(ev.get("utm_medium", "")),
+                    str(ev.get("utm_campaign", "")),
+                    str(ev.get("ref", "")),
+                    str(ev.get("cta_label", "")),
+                    str(ev.get("target_url", "")),
+                    str(ev.get("lead_name", "")),
+                    str(ev.get("lead_email", "")),
+                    str(ev.get("lead_phone", "")),
+                    str(ev.get("lead_company", "")),
+                    str(ev.get("lead_note", "")),
+                    now,
+                ),
+            )
+            ev_id = int(cur.lastrowid)
+        return {
+            "id": ev_id,
+            "host": clean_host,
+            "slug": clean_slug,
+            **{k: ev.get(k, "") for k in (
+                "event_type", "campaign_tag", "utm_source", "utm_medium", "utm_campaign",
+                "ref", "cta_label", "target_url", "lead_name", "lead_email", "lead_phone",
+                "lead_company", "lead_note",
+            )},
+            "crm_synced": 0,
+            "crm_account_id": "",
+            "crm_opportunity_id": "",
+            "crm_flow_item_id": "",
+            "crm_error": "",
+            "created_at": now,
+        }
+
+    def update_event_crm_status(
+        self,
+        event_id: int,
+        synced: bool,
+        crm_account_id: str = "",
+        crm_opportunity_id: str = "",
+        crm_flow_item_id: str = "",
+        crm_error: str = "",
+    ) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                """
+                UPDATE events
+                SET crm_synced = ?, crm_account_id = ?, crm_opportunity_id = ?, crm_flow_item_id = ?, crm_error = ?
+                WHERE id = ?
+                """,
+                (1 if synced else 0, crm_account_id, crm_opportunity_id, crm_flow_item_id, crm_error, event_id),
+            )
+
+    def list_unsynced_leads(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM events
+                WHERE event_type = 'form_submit' AND crm_synced = 0
+                ORDER BY id ASC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_funnel_stats(self, slug: str = "", host: str = "", campaign_tag: str = "") -> dict[str, Any]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if slug.strip():
+            clauses.append("slug = ?")
+            params.append(_clean_slug(slug))
+        if host.strip():
+            clauses.append("host = ?")
+            params.append(normalize_host(host))
+        if campaign_tag.strip():
+            clauses.append("campaign_tag = ?")
+            params.append(campaign_tag.strip())
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        lead_where = f"{where_sql} AND event_type = 'form_submit'" if where_sql else "WHERE event_type = 'form_submit'"
+
+        with self._conn() as conn:
+            count_rows = conn.execute(
+                f"SELECT event_type, COUNT(*) AS cnt FROM events {where_sql} GROUP BY event_type",
+                params,
+            ).fetchall()
+            synced_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM events {lead_where} AND crm_synced = 1",
+                params,
+            ).fetchone()
+            leads_rows = conn.execute(
+                f"SELECT * FROM events {lead_where} ORDER BY id DESC LIMIT 50",
+                params,
+            ).fetchall()
+            recent_rows = conn.execute(
+                f"SELECT * FROM events {where_sql} ORDER BY id DESC LIMIT 30",
+                params,
+            ).fetchall()
+
+        counts = {r["event_type"]: int(r["cnt"]) for r in count_rows}
+        return {
+            "filters": {"slug": slug, "host": host, "campaign_tag": campaign_tag},
+            "pageviews": counts.get("pageview", 0),
+            "cta_clicks": counts.get("cta_click", 0),
+            "whatsapp_clicks": counts.get("whatsapp_click", 0),
+            "form_submits": counts.get("form_submit", 0),
+            "crm_synced_leads": int(synced_row["cnt"]) if synced_row else 0,
+            "leads": [dict(r) for r in leads_rows],
+            "recent_events": [dict(r) for r in recent_rows],
+        }
 
 
 store = RouterStore()

@@ -41,7 +41,10 @@ When `ROUTER_API_KEY` is empty, authentication is disabled for local development
 | `GET` | `/api/v1/pages?host=...` | Yes | List published pages (optionally filtered by host) |
 | `DELETE` | `/api/v1/pages/{host}/{slug}` | Yes | Delete a published page and purge its Redis cache key |
 | `POST` | `/api/v1/cache/purge` | Yes | Purge a single `(host, slug)` or all `host/*` Redis cache keys |
-| `GET` | `/api/v1/stats` | Yes | Redis hit/miss stats, domain count, and page metrics |
+| `GET` | `/api/v1/stats` | Yes | Redis hit/miss stats, domain count, page metrics, and funnel summary |
+| `POST` | `/api/track` (or `/api/v1/track`) | No | Record pageview, CTA/WhatsApp click, or lead form submission and sync leads to PlusClouds CRM / Flow pipeline |
+| `GET` | `/api/v1/funnel` | Yes | Retrieve funnel counts (`pageviews`, `cta_clicks`, `whatsapp_clicks`, `form_submits`, `crm_synced_leads`) and captured leads |
+| `POST` | `/api/v1/funnel/retry-unsynced` | Yes | Retry syncing locally stored leads that were not yet synced to PlusClouds CRM |
 | `GET` | `/{slug}` | No | Serve cached HTML by matching `Host` header and path slug |
 
 ---

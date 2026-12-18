@@ -2,9 +2,11 @@ import time
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from app.config import settings
+from app.crm_bridge import forward_lead_webhook, is_crm_bridge_configured, sync_lead_to_plusclouds_crm
 from app.dns_check import normalize_host, verify_domain_dns
 from app.schemas import (
     CachePurgeRequest,
@@ -12,13 +14,21 @@ from app.schemas import (
     DomainUpdateRequest,
     PublishFromAgentRequest,
     PublishPageRequest,
+    TrackingEventRequest,
 )
 from app.storage import store
 
 app = FastAPI(
-    title="PlusClouds AI Marketing Router (Component 2)",
-    description="Multi-tenant CNAME, Caddy On-Demand TLS, and Redis cache landing page serving layer",
-    version="1.0.0",
+    title="PlusClouds AI Marketing Router (Component 2 & 3)",
+    description="Multi-tenant CNAME, Caddy On-Demand TLS, Redis cache serving, and PlusClouds CRM lead tracking bridge",
+    version="1.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -62,10 +72,11 @@ async def health():
     return {
         "status": "ok",
         "service": "ai-marketing-router",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "cname_target": settings.cname_target,
         "tls_require_verified": settings.tls_require_verified,
         "auth_enabled": bool(settings.router_api_key),
+        "crm_bridge_configured": is_crm_bridge_configured(),
         "cache": store.cache.stats(),
     }
 
@@ -239,6 +250,90 @@ async def stats():
         "cache": store.cache.stats(),
         "domains_count": len(store.list_domains()),
         "pages": store.list_pages(),
+        "crm_bridge_configured": is_crm_bridge_configured(),
+        "funnel": store.get_funnel_stats(),
+    }
+
+
+# =====================================================================
+# 2b. TRACKING COLLECTOR & PLUSCLOUDS CRM PIPELINE BRIDGE (Component 3)
+# =====================================================================
+@app.post("/api/track")
+@app.post("/api/v1/track")
+async def track_event(ev: TrackingEventRequest, request: Request):
+    """
+    Receives pageview, CTA/WhatsApp click, and form_submit events from
+    hosted landing pages, persists them locally, and syncs leads into
+    the configured PlusClouds CRM / Flow pipeline stage.
+    """
+    host = normalize_host(request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+    logged = store.log_event(host=host, ev=ev.model_dump())
+
+    crm_result = {"synced": False, "crm_account_id": "", "crm_opportunity_id": "", "crm_flow_item_id": "", "error": ""}
+    webhook_forwarded = False
+
+    if ev.event_type == "form_submit":
+        if is_crm_bridge_configured():
+            crm_result = await sync_lead_to_plusclouds_crm(logged)
+            store.update_event_crm_status(
+                event_id=logged["id"],
+                synced=bool(crm_result["synced"]),
+                crm_account_id=crm_result["crm_account_id"],
+                crm_opportunity_id=crm_result["crm_opportunity_id"],
+                crm_flow_item_id=crm_result["crm_flow_item_id"],
+                crm_error=crm_result["error"],
+            )
+        webhook_forwarded = await forward_lead_webhook(logged)
+
+    return {
+        "ok": True,
+        "event_id": logged["id"],
+        "crm_synced": bool(crm_result["synced"]),
+        "crm_flow_item_id": crm_result["crm_flow_item_id"],
+        "crm_error": crm_result["error"] if not crm_result["synced"] else "",
+        "webhook_forwarded": webhook_forwarded,
+    }
+
+
+@app.get("/api/v1/funnel", dependencies=[Depends(verify_router_key)])
+async def get_funnel(
+    slug: str = Query(default=""),
+    host: str = Query(default=""),
+    campaign_tag: str = Query(default=""),
+):
+    return store.get_funnel_stats(slug=slug, host=host, campaign_tag=campaign_tag)
+
+
+@app.post("/api/v1/funnel/retry-unsynced", dependencies=[Depends(verify_router_key)])
+async def retry_unsynced_leads(limit: int = Query(default=50, ge=1, le=200)):
+    """Retries syncing locally captured form_submit leads that failed or preceded CRM setup."""
+    if not is_crm_bridge_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="PlusClouds CRM bridge is not configured (set PLUSCLOUDS_API_TOKEN, PLUSCLOUDS_FLOW_PIPELINE_ID, PLUSCLOUDS_FLOW_STAGE_ID).",
+        )
+    unsynced = store.list_unsynced_leads(limit=limit)
+    synced_count = 0
+    errors: list[dict[str, object]] = []
+    for lead in unsynced:
+        res = await sync_lead_to_plusclouds_crm(lead)
+        store.update_event_crm_status(
+            event_id=int(lead["id"]),
+            synced=bool(res["synced"]),
+            crm_account_id=res["crm_account_id"],
+            crm_opportunity_id=res["crm_opportunity_id"],
+            crm_flow_item_id=res["crm_flow_item_id"],
+            crm_error=res["error"],
+        )
+        if res["synced"]:
+            synced_count += 1
+        else:
+            errors.append({"event_id": lead["id"], "error": res["error"]})
+    return {
+        "attempted": len(unsynced),
+        "synced": synced_count,
+        "failed": len(errors),
+        "errors": errors,
     }
 
 

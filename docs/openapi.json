@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "PlusClouds AI Marketing Router (Component 2)",
-    "description": "Multi-tenant CNAME, Caddy On-Demand TLS, and Redis cache landing page serving layer",
-    "version": "1.0.0"
+    "title": "PlusClouds AI Marketing Router (Component 2 & 3)",
+    "description": "Multi-tenant CNAME, Caddy On-Demand TLS, Redis cache serving, and PlusClouds CRM lead tracking bridge",
+    "version": "1.1.0"
   },
   "paths": {
     "/internal/tls/allow": {
@@ -891,6 +891,243 @@
         }
       }
     },
+    "/api/v1/track": {
+      "post": {
+        "summary": "Track Event",
+        "description": "Receives pageview, CTA/WhatsApp click, and form_submit events from\nhosted landing pages, persists them locally, and syncs leads into\nthe configured PlusClouds CRM / Flow pipeline stage.",
+        "operationId": "track_event_api_v1_track_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackingEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/track": {
+      "post": {
+        "summary": "Track Event",
+        "description": "Receives pageview, CTA/WhatsApp click, and form_submit events from\nhosted landing pages, persists them locally, and syncs leads into\nthe configured PlusClouds CRM / Flow pipeline stage.",
+        "operationId": "track_event_api_track_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackingEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/funnel": {
+      "get": {
+        "summary": "Get Funnel",
+        "operationId": "get_funnel_api_v1_funnel_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Host"
+            }
+          },
+          {
+            "name": "campaign_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Campaign Tag"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/funnel/retry-unsynced": {
+      "post": {
+        "summary": "Retry Unsynced Leads",
+        "description": "Retries syncing locally captured form_submit leads that failed or preceded CRM setup.",
+        "operationId": "retry_unsynced_leads_api_v1_funnel_retry_unsynced_post",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{slug}": {
       "get": {
         "summary": "Serve Tenant Page",
@@ -1161,6 +1398,88 @@
           "html"
         ],
         "title": "PublishPageRequest"
+      },
+      "TrackingEventRequest": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Slug",
+            "description": "Landing page slug"
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Event Type",
+            "description": "pageview | cta_click | whatsapp_click | form_submit"
+          },
+          "campaign_tag": {
+            "type": "string",
+            "title": "Campaign Tag",
+            "default": ""
+          },
+          "utm_source": {
+            "type": "string",
+            "title": "Utm Source",
+            "default": ""
+          },
+          "utm_medium": {
+            "type": "string",
+            "title": "Utm Medium",
+            "default": ""
+          },
+          "utm_campaign": {
+            "type": "string",
+            "title": "Utm Campaign",
+            "default": ""
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref",
+            "default": ""
+          },
+          "cta_label": {
+            "type": "string",
+            "title": "Cta Label",
+            "default": ""
+          },
+          "target_url": {
+            "type": "string",
+            "title": "Target Url",
+            "default": ""
+          },
+          "lead_name": {
+            "type": "string",
+            "title": "Lead Name",
+            "default": ""
+          },
+          "lead_email": {
+            "type": "string",
+            "title": "Lead Email",
+            "default": ""
+          },
+          "lead_phone": {
+            "type": "string",
+            "title": "Lead Phone",
+            "default": ""
+          },
+          "lead_company": {
+            "type": "string",
+            "title": "Lead Company",
+            "default": ""
+          },
+          "lead_note": {
+            "type": "string",
+            "title": "Lead Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "event_type"
+        ],
+        "title": "TrackingEventRequest"
       },
       "ValidationError": {
         "properties": {

@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 os.environ["REDIS_URL"] = ""
 os.environ["ROUTER_API_KEY"] = ""
@@ -19,8 +20,14 @@ class RouterAPITests(unittest.TestCase):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.orig_redis_url = settings.redis_url
         self.orig_api_key = settings.router_api_key
+        self.orig_pc_token = settings.plusclouds_api_token
+        self.orig_pc_pipe = settings.plusclouds_flow_pipeline_id
+        self.orig_pc_stage = settings.plusclouds_flow_stage_id
         settings.redis_url = ""
         settings.router_api_key = ""
+        settings.plusclouds_api_token = ""
+        settings.plusclouds_flow_pipeline_id = ""
+        settings.plusclouds_flow_stage_id = ""
 
         self.test_store = RouterStore(db_path=Path(self.tmpdir.name) / "router.db")
         self.orig_main_store = main_mod.store
@@ -35,6 +42,9 @@ class RouterAPITests(unittest.TestCase):
         storage_mod.store = self.orig_storage_store
         settings.redis_url = self.orig_redis_url
         settings.router_api_key = self.orig_api_key
+        settings.plusclouds_api_token = self.orig_pc_token
+        settings.plusclouds_flow_pipeline_id = self.orig_pc_pipe
+        settings.plusclouds_flow_stage_id = self.orig_pc_stage
         self.tmpdir.cleanup()
 
     def test_health_and_openapi(self) -> None:
@@ -130,6 +140,74 @@ class RouterAPITests(unittest.TestCase):
             headers={"Authorization": "Bearer secret-test"},
         )
         self.assertEqual(auth_resp.status_code, 200)
+
+    def test_track_funnel_and_crm_sync_with_retry(self) -> None:
+        pv = self.client.post(
+            "/api/track",
+            headers={"Host": "ai-marketing.plusclouds.com"},
+            json={"slug": "rack-gpu-pro-128gb", "event_type": "pageview", "campaign_tag": "mp_rackgpu"},
+        )
+        self.assertEqual(pv.status_code, 200)
+        self.assertTrue(pv.json()["ok"])
+
+        # Lead captured while CRM bridge is unconfigured stays unsynced locally
+        lead_1 = self.client.post(
+            "/api/track",
+            headers={"Host": "ai-marketing.plusclouds.com"},
+            json={
+                "slug": "rack-gpu-pro-128gb",
+                "event_type": "form_submit",
+                "campaign_tag": "mp_rackgpu",
+                "utm_source": "linkedin",
+                "lead_name": "Ada Lovelace",
+                "lead_email": "ada@example.com",
+                "lead_company": "Analytical Labs",
+            },
+        )
+        self.assertEqual(lead_1.status_code, 200)
+        self.assertFalse(lead_1.json()["crm_synced"])
+
+        # Configure CRM bridge and verify immediate sync + retry-unsynced
+        settings.plusclouds_api_token = "dummy-token"
+        settings.plusclouds_flow_pipeline_id = "pipe-1"
+        settings.plusclouds_flow_stage_id = "stage-1"
+
+        mock_ok = AsyncMock(
+            return_value={
+                "synced": True,
+                "crm_account_id": "acc-1",
+                "crm_opportunity_id": "opp-1",
+                "crm_flow_item_id": "item-1",
+                "error": "",
+            }
+        )
+        with patch.object(main_mod, "sync_lead_to_plusclouds_crm", mock_ok):
+            lead_2 = self.client.post(
+                "/api/v1/track",
+                headers={"Host": "ai-marketing.plusclouds.com"},
+                json={
+                    "slug": "rack-gpu-pro-128gb",
+                    "event_type": "form_submit",
+                    "campaign_tag": "mp_rackgpu",
+                    "lead_name": "Grace Hopper",
+                    "lead_email": "grace@example.com",
+                },
+            )
+            self.assertEqual(lead_2.status_code, 200)
+            self.assertTrue(lead_2.json()["crm_synced"])
+            self.assertEqual(lead_2.json()["crm_flow_item_id"], "item-1")
+
+            retry_resp = self.client.post("/api/v1/funnel/retry-unsynced")
+            self.assertEqual(retry_resp.status_code, 200)
+            self.assertEqual(retry_resp.json()["attempted"], 1)
+            self.assertEqual(retry_resp.json()["synced"], 1)
+
+        funnel = self.client.get("/api/v1/funnel", params={"slug": "rack-gpu-pro-128gb"})
+        self.assertEqual(funnel.status_code, 200)
+        fdata = funnel.json()
+        self.assertEqual(fdata["pageviews"], 1)
+        self.assertEqual(fdata["form_submits"], 2)
+        self.assertEqual(fdata["crm_synced_leads"], 2)
 
 
 if __name__ == "__main__":

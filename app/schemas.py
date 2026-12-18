@@ -49,3 +49,20 @@ class PublishFromAgentRequest(BaseModel):
 class CachePurgeRequest(BaseModel):
     host: str = Field(..., min_length=3, description="Domain to purge")
     slug: str = Field(default="", description="Optional slug to purge (leave empty to purge the entire domain)")
+
+
+class TrackingEventRequest(BaseModel):
+    slug: str = Field(..., min_length=1, description="Landing page slug")
+    event_type: str = Field(..., min_length=1, description="pageview | cta_click | whatsapp_click | form_submit")
+    campaign_tag: str = ""
+    utm_source: str = ""
+    utm_medium: str = ""
+    utm_campaign: str = ""
+    ref: str = ""
+    cta_label: str = ""
+    target_url: str = ""
+    lead_name: str = ""
+    lead_email: str = ""
+    lead_phone: str = ""
+    lead_company: str = ""
+    lead_note: str = ""

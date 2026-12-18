@@ -21,6 +21,14 @@ class Settings(BaseSettings):
     tls_require_verified: bool = True
     app_host: str = "0.0.0.0"
     app_port: int = 8080
+    # Optional Component 3: PlusClouds CRM / Flow Bridge (apiv4.plusclouds.com)
+    plusclouds_api_url: str = "https://apiv4.plusclouds.com"
+    plusclouds_api_token: str = ""
+    plusclouds_flow_pipeline_id: str = ""
+    plusclouds_flow_stage_id: str = ""
+    plusclouds_flow_object_type: str = r"NextDeveloper\CRM\Opportunities"
+    plusclouds_crm_account_id: str = ""
+    lead_webhook_url: str = ""
 
     @property
     def data_dir(self) -> Path:
