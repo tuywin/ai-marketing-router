@@ -2,14 +2,14 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PlusClouds AI Marketing Router (Component 2)",
-    "description": "Multi-tenant CNAME + Caddy On-Demand TLS + Redis Cache Landing Page Serving Katmanı",
+    "description": "Multi-tenant CNAME, Caddy On-Demand TLS, and Redis cache landing page serving layer",
     "version": "1.0.0"
   },
   "paths": {
     "/internal/tls/allow": {
       "get": {
         "summary": "Internal Tls Allow",
-        "description": "Caddy on_demand_tls.ask ucu.\n200 OK -> Sertifika çıkarılır.\n403 Forbidden -> Reddedilir (SSL DoS / rate-limit koruması).",
+        "description": "Caddy on_demand_tls.ask endpoint.\n200 OK -> Issue certificate.\n403 Forbidden -> Reject (prevents SSL DoS / rate-limit exhaustion).",
         "operationId": "internal_tls_allow_internal_tls_allow_get",
         "parameters": [
           {
@@ -18,10 +18,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Caddy'nin SSL çıkaracağı Host adı",
+              "description": "Hostname Caddy requests a TLS certificate for",
               "title": "Domain"
             },
-            "description": "Caddy'nin SSL çıkaracağı Host adı"
+            "description": "Hostname Caddy requests a TLS certificate for"
           }
         ],
         "responses": {
@@ -545,7 +545,7 @@
     "/api/v1/pages/publish-from-agent": {
       "post": {
         "summary": "Publish From Agent",
-        "description": "Component 1 (ai-landing-page-agent) üzerinden üretilmiş sayfayı tek çağrıyla çekip\nhedef custom domain + slug altına yayınlar ve Redis cache'ini günceller.",
+        "description": "Pull a generated landing page from Component 1 (ai-landing-page-agent)\nand publish it under the target custom domain + slug, refreshing Redis cache.",
         "operationId": "publish_from_agent_api_v1_pages_publish_from_agent_post",
         "parameters": [
           {
@@ -894,7 +894,7 @@
     "/{slug}": {
       "get": {
         "summary": "Serve Tenant Page",
-        "description": "Gelen HTTP Host header'ı (örn. go.musteri.com) + path slug'ına (örn. startup-tr) göre\nhazır HTML'i doğrudan Redis cache'ten milisaniyede basar.",
+        "description": "Serve pre-generated HTML directly from Redis cache based on the incoming\nHost header (e.g., go.customer.com) and path slug (e.g., startup-tr).",
         "operationId": "serve_tenant_page__slug__get",
         "parameters": [
           {
@@ -940,12 +940,12 @@
             "type": "string",
             "minLength": 3,
             "title": "Host",
-            "description": "Temizlenecek domain"
+            "description": "Domain to purge"
           },
           "slug": {
             "type": "string",
             "title": "Slug",
-            "description": "Boşsa o domain'deki tüm sayfalar temizlenir; doluysa sadece ilgili slug",
+            "description": "Optional slug to purge (leave empty to purge the entire domain)",
             "default": ""
           }
         },
@@ -961,24 +961,24 @@
             "type": "string",
             "minLength": 3,
             "title": "Host",
-            "description": "Müşteri custom domain'i (örn. go.musteri.com)"
+            "description": "Customer custom domain (e.g., go.customer.com)"
           },
           "tenant_name": {
             "type": "string",
             "title": "Tenant Name",
-            "description": "Müşteri / marka adı (örn. PlusClouds Startup TR)",
+            "description": "Customer or brand name",
             "default": ""
           },
           "default_slug": {
             "type": "string",
             "title": "Default Slug",
-            "description": "Ana dizin (/) açıldığında servis edilecek varsayılan kampanya slug'ı",
+            "description": "Default campaign slug served at root (/)",
             "default": ""
           },
           "verify_now": {
             "type": "boolean",
             "title": "Verify Now",
-            "description": "Kayıt anında DNS CNAME doğrulaması çalıştır",
+            "description": "Run live DNS CNAME verification immediately on creation",
             "default": false
           }
         },
@@ -1057,19 +1057,19 @@
             "type": "string",
             "minLength": 3,
             "title": "Host",
-            "description": "Hedef müşteri domain'i (örn. go.musteri.com)"
+            "description": "Target customer domain (e.g., go.customer.com)"
           },
           "slug": {
             "type": "string",
             "title": "Slug",
-            "description": "Yayınlanacak URL slug (boşsa agent_slug kullanılır)",
+            "description": "Target URL slug (defaults to agent_slug if omitted)",
             "default": ""
           },
           "agent_slug": {
             "type": "string",
             "minLength": 1,
             "title": "Agent Slug",
-            "description": "Component 1 (ai-landing-page-agent) üzerindeki sayfa slug'ı"
+            "description": "Page slug on Component 1 (ai-landing-page-agent)"
           },
           "agent_version": {
             "anyOf": [
@@ -1081,30 +1081,30 @@
               }
             ],
             "title": "Agent Version",
-            "description": "Belirli versiyon (boşsa aktif versiyon)"
+            "description": "Specific version (defaults to active version)"
           },
           "agent_url": {
             "type": "string",
             "title": "Agent Url",
-            "description": "Component 1 API adresi (boşsa AGENT_API_URL kullanılır)",
+            "description": "Component 1 API base URL (defaults to AGENT_API_URL)",
             "default": ""
           },
           "agent_api_key": {
             "type": "string",
             "title": "Agent Api Key",
-            "description": "Varsa Component 1 Bearer anahtarı",
+            "description": "Optional Component 1 Bearer token",
             "default": ""
           },
           "portable": {
             "type": "boolean",
             "title": "Portable",
-            "description": "Görselleri inline base64 olarak çek",
+            "description": "Fetch HTML with locally uploaded images embedded as base64",
             "default": true
           },
           "set_as_default": {
             "type": "boolean",
             "title": "Set As Default",
-            "description": "Domain ana sayfası (/) olarak ayarla",
+            "description": "Set this slug as the domain root page (/)",
             "default": false
           }
         },
@@ -1121,36 +1121,36 @@
             "type": "string",
             "minLength": 3,
             "title": "Host",
-            "description": "Yayınlanacak müşteri domain'i (örn. go.musteri.com)"
+            "description": "Target customer domain (e.g., go.customer.com)"
           },
           "slug": {
             "type": "string",
             "minLength": 1,
             "title": "Slug",
-            "description": "Kampanya URL slug'ı (örn. startup-tr)"
+            "description": "Campaign URL slug (e.g., startup-tr)"
           },
           "html": {
             "type": "string",
             "minLength": 20,
             "title": "Html",
-            "description": "Yayınlanacak tam HTML içeriği"
+            "description": "Full HTML document to publish"
           },
           "campaign_tag": {
             "type": "string",
             "title": "Campaign Tag",
-            "description": "Kampanya etiketi",
+            "description": "Campaign attribution tag",
             "default": ""
           },
           "source_version": {
             "type": "integer",
             "title": "Source Version",
-            "description": "Agent versiyon numarası",
+            "description": "Source version from the landing page agent",
             "default": 1
           },
           "set_as_default": {
             "type": "boolean",
             "title": "Set As Default",
-            "description": "Bu slug'ı domain'in ana sayfası (/) yap",
+            "description": "Set this slug as the domain root page (/)",
             "default": false
           }
         },

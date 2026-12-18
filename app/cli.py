@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-PlusClouds AI Marketing Router — Parametrik CLI (router-ctl)
-Domain/CNAME kaydı, DNS doğrulama, HTML yayınlama, Agent'tan çekme, cache purge ve TLS kontrolü.
+PlusClouds AI Marketing Router — Parametric CLI (router-ctl)
+Manage custom domains (CNAME), DNS verification, HTML publishing, agent syncing, cache purge, and TLS checks.
 """
 
 import argparse
@@ -28,41 +28,41 @@ def _print(data, as_json: bool) -> None:
 
 def main() -> int:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--api-url", default="http://127.0.0.1:8080", help="Router API adresi")
+    common.add_argument("--api-url", default="http://127.0.0.1:8080", help="Router API base URL")
     common.add_argument("--api-key", default="", help="ROUTER_API_KEY Bearer token")
-    common.add_argument("--json", action="store_true", help="JSON çıktı")
+    common.add_argument("--json", action="store_true", help="Output formatted JSON")
 
     parser = argparse.ArgumentParser(prog="router-ctl", description="PlusClouds AI Marketing Router CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     # domain
-    d = sub.add_parser("domain", parents=[common], help="Domain / CNAME yönetimi")
+    d = sub.add_parser("domain", parents=[common], help="Domain / CNAME management")
     dsub = d.add_subparsers(dest="action", required=True)
 
-    da = dsub.add_parser("add", parents=[common], help="Yeni müşteri domain'i kaydet")
-    da.add_argument("host", help="Örn. go.musteri.com")
-    da.add_argument("--tenant", default="", help="Müşteri adı")
-    da.add_argument("--default-slug", default="", help="Ana dizin (/) varsayılan kampanya slug'ı")
+    da = dsub.add_parser("add", parents=[common], help="Register a customer domain")
+    da.add_argument("host", help="e.g., go.customer.com")
+    da.add_argument("--tenant", default="", help="Customer or brand name")
+    da.add_argument("--default-slug", default="", help="Default campaign slug served at root (/)")
     da.add_argument("--verify-now", action="store_true")
 
-    dv = dsub.add_parser("verify", parents=[common], help="DNS CNAME kaydını doğrula")
+    dv = dsub.add_parser("verify", parents=[common], help="Verify live DNS CNAME record")
     dv.add_argument("host")
 
-    dsub.add_parser("list", parents=[common], help="Kayıtlı domain'leri listele")
+    dsub.add_parser("list", parents=[common], help="List registered domains")
 
-    dd = dsub.add_parser("delete", parents=[common], help="Domain'i ve sayfalarını sil")
+    dd = dsub.add_parser("delete", parents=[common], help="Delete a domain and its published pages")
     dd.add_argument("host")
 
     # publish
-    p = sub.add_parser("publish", parents=[common], help="HTML dosyasını bir domain+slug altına yayınla")
+    p = sub.add_parser("publish", parents=[common], help="Publish an HTML file under a domain and slug")
     p.add_argument("--host", required=True)
     p.add_argument("--slug", required=True)
-    p.add_argument("--html-file", required=True, help="Yayınlanacak .html dosyası")
+    p.add_argument("--html-file", required=True, help="Path to HTML file")
     p.add_argument("--campaign-tag", default="")
-    p.add_argument("--default", action="store_true", help="Domain'in ana sayfası (/) yap")
+    p.add_argument("--default", action="store_true", help="Set as domain root page (/)")
 
     # publish-from-agent
-    pa = sub.add_parser("publish-from-agent", parents=[common], help="Component 1 Agent'tan çekip yayınla")
+    pa = sub.add_parser("publish-from-agent", parents=[common], help="Pull and publish a page from Component 1 Agent")
     pa.add_argument("--host", required=True)
     pa.add_argument("--agent-slug", required=True)
     pa.add_argument("--slug", default="")
@@ -71,16 +71,16 @@ def main() -> int:
     pa.add_argument("--default", action="store_true")
 
     # purge
-    pg = sub.add_parser("purge", parents=[common], help="Tekil sayfa veya domain cache'ini temizle")
+    pg = sub.add_parser("purge", parents=[common], help="Purge a single page or full domain from cache")
     pg.add_argument("--host", required=True)
     pg.add_argument("--slug", default="")
 
     # tls-check
-    tc = sub.add_parser("tls-check", parents=[common], help="Caddy On-Demand TLS ask ucunu test et")
+    tc = sub.add_parser("tls-check", parents=[common], help="Test the Caddy On-Demand TLS ask endpoint")
     tc.add_argument("domain")
 
     # stats
-    sub.add_parser("stats", parents=[common], help="Cache ve yayın istatistikleri")
+    sub.add_parser("stats", parents=[common], help="Show cache and serving statistics")
 
     args = parser.parse_args()
     base = args.api_url.rstrip("/")
@@ -145,7 +145,7 @@ def main() -> int:
             r = client.get(f"{base}/api/v1/stats", headers=hdr)
 
         if r.status_code >= 400:
-            print(f"Hata ({r.status_code}): {r.text}", file=sys.stderr)
+            print(f"Error ({r.status_code}): {r.text}", file=sys.stderr)
             return 1
         _print(r.json(), args.json)
         return 0

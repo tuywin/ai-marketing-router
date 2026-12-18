@@ -1,16 +1,16 @@
 {
 	email {$ACME_EMAIL:devops@plusclouds.com}
 
-	# On-Demand TLS güvenlik kapısı:
-	# Caddy, herhangi bir yeni domain için SSL sertifikası çıkarmadan önce
-	# router-api'ye sorar. Yalnızca DB'de kayıtlı & onaylı domain'lere 200 döner.
+	# On-Demand TLS security gate:
+	# Before issuing a TLS certificate for any new domain, Caddy queries router-api.
+	# Only registered and verified domains receive 200 OK.
 	on_demand_tls {
 		ask http://router-api:8080/internal/tls/allow
 	}
 }
 
-# Tüm kayıtlı müşteri CNAME domain'lerini (örn. go.musteri.com) ve
-# ana hedefi (ai-marketing.plusclouds.com) dinamik HTTPS ile karşıla
+# Serve all verified customer CNAME domains (e.g., go.customer.com) and
+# the root CNAME target (ai-marketing.plusclouds.com) over dynamic HTTPS
 https:// {
 	tls {
 		on_demand

@@ -17,7 +17,7 @@ from app.storage import store
 
 app = FastAPI(
     title="PlusClouds AI Marketing Router (Component 2)",
-    description="Multi-tenant CNAME + Caddy On-Demand TLS + Redis Cache Landing Page Serving Katmanı",
+    description="Multi-tenant CNAME, Caddy On-Demand TLS, and Redis cache landing page serving layer",
     version="1.0.0",
 )
 
@@ -35,27 +35,27 @@ def verify_router_key(
     elif x_api_key:
         token = x_api_key.strip()
     if token != expected:
-        raise HTTPException(status_code=401, detail="Geçersiz veya eksik ROUTER_API_KEY.")
+        raise HTTPException(status_code=401, detail="Invalid or missing ROUTER_API_KEY.")
 
 
 # =====================================================================
-# 1. CADDY ON-DEMAND TLS GÜVENLİK KAPISI (Internal)
+# 1. CADDY ON-DEMAND TLS SECURITY GATE (Internal)
 # =====================================================================
 @app.get("/internal/tls/allow")
-async def internal_tls_allow(domain: str = Query(..., description="Caddy'nin SSL çıkaracağı Host adı")):
+async def internal_tls_allow(domain: str = Query(..., description="Hostname Caddy requests a TLS certificate for")):
     """
-    Caddy on_demand_tls.ask ucu.
-    200 OK -> Sertifika çıkarılır.
-    403 Forbidden -> Reddedilir (SSL DoS / rate-limit koruması).
+    Caddy on_demand_tls.ask endpoint.
+    200 OK -> Issue certificate.
+    403 Forbidden -> Reject (prevents SSL DoS / rate-limit exhaustion).
     """
     allowed, reason = store.is_tls_allowed(domain)
     if not allowed:
-        raise HTTPException(status_code=403, detail=f"TLS reddedildi: {reason}")
+        raise HTTPException(status_code=403, detail=f"TLS denied: {reason}")
     return PlainTextResponse(f"allowed:{reason}", status_code=200)
 
 
 # =====================================================================
-# 2. YÖNETİM REST API (/api/v1)
+# 2. MANAGEMENT REST API (/api/v1)
 # =====================================================================
 @app.get("/api/v1/health")
 async def health():
@@ -104,7 +104,7 @@ async def list_domains():
 async def get_domain(host: str):
     rec = store.get_domain(host)
     if not rec:
-        raise HTTPException(status_code=404, detail="Domain bulunamadı.")
+        raise HTTPException(status_code=404, detail="Domain not found.")
     return {"domain": rec, "pages": store.list_pages(host)}
 
 
@@ -118,7 +118,7 @@ async def update_domain(host: str, body: DomainUpdateRequest):
         verified=body.verified,
     )
     if not updated:
-        raise HTTPException(status_code=404, detail="Domain bulunamadı.")
+        raise HTTPException(status_code=404, detail="Domain not found.")
     return {"domain": updated}
 
 
@@ -136,7 +136,7 @@ async def verify_domain(host: str):
 @app.delete("/api/v1/domains/{host}", dependencies=[Depends(verify_router_key)])
 async def delete_domain(host: str):
     if not store.delete_domain(host):
-        raise HTTPException(status_code=404, detail="Domain bulunamadı.")
+        raise HTTPException(status_code=404, detail="Domain not found.")
     return {"deleted": True, "host": normalize_host(host)}
 
 
@@ -160,12 +160,12 @@ async def publish_page(body: PublishPageRequest):
 @app.post("/api/v1/pages/publish-from-agent", dependencies=[Depends(verify_router_key)])
 async def publish_from_agent(body: PublishFromAgentRequest):
     """
-    Component 1 (ai-landing-page-agent) üzerinden üretilmiş sayfayı tek çağrıyla çekip
-    hedef custom domain + slug altına yayınlar ve Redis cache'ini günceller.
+    Pull a generated landing page from Component 1 (ai-landing-page-agent)
+    and publish it under the target custom domain + slug, refreshing Redis cache.
     """
     agent_base = (body.agent_url or settings.agent_api_url).rstrip("/")
     if not agent_base:
-        raise HTTPException(status_code=400, detail="agent_url veya AGENT_API_URL tanımlı değil.")
+        raise HTTPException(status_code=400, detail="agent_url or AGENT_API_URL is not configured.")
 
     headers = {}
     api_key = body.agent_api_key or settings.agent_api_key
@@ -181,7 +181,7 @@ async def publish_from_agent(body: PublishFromAgentRequest):
         async with httpx.AsyncClient(timeout=30.0) as client:
             meta_r = await client.get(meta_url, headers=headers, params=params)
             if meta_r.status_code >= 400:
-                raise HTTPException(status_code=502, detail=f"Agent API hatası ({meta_r.status_code}): {meta_r.text[:200]}")
+                raise HTTPException(status_code=502, detail=f"Agent API error ({meta_r.status_code}): {meta_r.text[:200]}")
             meta = meta_r.json()
 
             if body.portable:
@@ -196,7 +196,7 @@ async def publish_from_agent(body: PublishFromAgentRequest):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Component 1 Agent sunucusuna bağlanılamadı: {exc}")
+        raise HTTPException(status_code=502, detail=f"Failed to reach Component 1 Agent server: {exc}")
 
     target_slug = body.slug.strip() or body.agent_slug
     result = store.publish_page(
@@ -223,7 +223,7 @@ async def list_pages(host: str = Query(default="")):
 @app.delete("/api/v1/pages/{host}/{slug}", dependencies=[Depends(verify_router_key)])
 async def delete_page(host: str, slug: str):
     if not store.delete_page(host, slug):
-        raise HTTPException(status_code=404, detail="Yayınlanmış sayfa bulunamadı.")
+        raise HTTPException(status_code=404, detail="Published page not found.")
     return {"deleted": True, "host": normalize_host(host), "slug": slug}
 
 
@@ -248,8 +248,8 @@ async def stats():
 @app.get("/{slug:path}", response_class=HTMLResponse)
 async def serve_tenant_page(slug: str, request: Request):
     """
-    Gelen HTTP Host header'ı (örn. go.musteri.com) + path slug'ına (örn. startup-tr) göre
-    hazır HTML'i doğrudan Redis cache'ten milisaniyede basar.
+    Serve pre-generated HTML directly from Redis cache based on the incoming
+    Host header (e.g., go.customer.com) and path slug (e.g., startup-tr).
     """
     t0 = time.perf_counter()
     raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
@@ -261,10 +261,10 @@ async def serve_tenant_page(slug: str, request: Request):
     if html is None:
         return HTMLResponse(
             content=(
-                "<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'><title>Sayfa Bulunamadı</title></head>"
+                "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>Page Not Found</title></head>"
                 "<body style='font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f8fafc;color:#334155;margin:0'>"
                 f"<div style='text-align:center;padding:32px;background:#fff;border:1px solid #e2e8f0;border-radius:12px'>"
-                f"<h1 style='margin:0 0 8px;font-size:20px;color:#0f172a'>Kampanya Sayfası Bulunamadı</h1>"
+                f"<h1 style='margin:0 0 8px;font-size:20px;color:#0f172a'>Campaign Page Not Found</h1>"
                 f"<p style='margin:0;font-size:14px;color:#64748b'>Host: <code>{host or '-'}</code> &bull; Path: <code>/{slug}</code></p>"
                 f"</div></body></html>"
             ),

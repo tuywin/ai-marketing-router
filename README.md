@@ -1,73 +1,85 @@
-# AI Marketing Router (Component 2 — CNAME + Caddy SSL + Redis Cache)
+# AI Marketing Router
 
-Multi-tenant custom domain (**CNAME**), otomatik HTTPS (**Caddy On-Demand TLS + `ask` güvenlik kapısı**) ve yüksek hızlı **Redis HTML Cache** sunum katmanı.
+**Multi-tenant edge serving layer for custom domains (CNAME), automatic HTTPS (Caddy On-Demand TLS), and Redis-backed HTML caching.**
 
-**Component 1** ([ai-landing-page-agent](https://github.com/tuywin/ai-landing-page-agent)) ile üretilen landing page’leri tek API/CLI çağrısıyla `https://go.musteri.com/kampanya` adresinde milisaniyede yayına alır.
+Part of the **PlusClouds AI Dynamic Marketing** architecture — developed in collaboration with **[PlusClouds](https://plusclouds.com)** to let marketing teams and SaaS customers launch campaign landing pages on their own domains (`https://go.customer.com/campaign`) in seconds, without touching or rebuilding their primary website.
 
 ---
 
-## Mimari Akış
+## Project Context & Why We Built This
+
+In most organizations, marketing and growth teams have near-zero direct access to the main corporate website. Launching or iterating on a single campaign landing page often means waiting days for web developers and release cycles — killing experimentation speed.
+
+Working alongside **[PlusClouds](https://plusclouds.com)** on the **Eaglet & LeadOcean** growth ecosystem (initiated with Founder & CEO **Harun Barış Bulut**), we designed a two-component architecture to eliminate that bottleneck completely:
+
+1. **Component 1 — [ai-landing-page-agent](https://github.com/tuywin/ai-landing-page-agent):** Generates brand-matched, single-file responsive landing pages via CLI or HTTP REST using **PlusClouds Neo Cloud & AI** (`plusclouds/glm-5.3-flash`) and Google Gemini, with automatic UTM/tag/pixel tracking injection.
+2. **Component 2 — `ai-marketing-router` *(this repository)*:** Hosts those generated pages across unlimited customer CNAME domains behind **Caddy On-Demand TLS** and **Redis 7**, serving cached HTML in milliseconds with zero runtime LLM overhead.
+
+Live deployment (running on **PlusClouds Compute Cloud**):
+* **Live Landing Page Demo:** https://ai-marketing.plusclouds.com/startup-tr
+* **Interactive Swagger UI:** https://ai-marketing.plusclouds.com/docs
+* **ReDoc:** https://ai-marketing.plusclouds.com/redoc
+
+---
+
+## Architecture
+
 ```text
-Ziyaretçi (https://go.musteri.com/startup-tr)
+Visitor (https://go.customer.com/startup-tr)
    │
    ▼
-Caddy (80/443 — On-Demand TLS)
-   ├── İlk HTTPS isteğinde sorar: GET /internal/tls/allow?domain=go.musteri.com
-   │     ├── DB'de kayıtlı + DNS doğrulanmış -> 200 OK (Let's Encrypt SSL çıkarır)
-   │     └── Bilinmeyen / onaysız domain     -> 403 Forbidden (SSL DoS koruması)
+Caddy (Ports 80 / 443 — On-Demand TLS)
+   ├── First HTTPS handshake checks: GET /internal/tls/allow?domain=go.customer.com
+   │     ├── Registered + DNS-verified domain -> 200 OK (auto-issues Let's Encrypt cert)
+   │     └── Unknown / unverified domain      -> 403 Forbidden (prevents SSL DoS)
    ▼
 Router API (FastAPI :8080)
-   ├── Host + Slug eşleştirir -> Redis key: lp:go.musteri.com:startup-tr
-   ├── Redis HIT  -> Hazır HTML ~1–5 ms'de basılır (X-Cache: HIT)
-   └── Redis MISS -> SQLite'tan okuyup Redis'e yazar ve basar (X-Cache: MISS)
+   ├── Resolves Host + Slug -> Redis key: lp:go.customer.com:startup-tr
+   ├── Redis HIT  -> Returns cached HTML in ~1–5 ms (X-Cache: HIT)
+   └── Redis MISS -> Loads from SQLite, warms Redis, serves HTML (X-Cache: MISS)
 ```
 
 ---
 
-## PlusClouds Ubuntu Sunucusunda 5 Adımda Canlı Kurulum
+## Quick Deployment (Docker Compose)
 
-1. **PlusClouds panelden 1 küçük Ubuntu 24.04 sunucusu aç** (1–2 vCPU, 2 GB RAM fazlasıyla yeter) ve güvenlik duvarında **80** ve **443** portlarını aç.
-2. **DNS A kaydını bağla:**
-   * `ai-marketing.plusclouds.com` → `<SUNUCU_PUBLIC_IP>`
-3. **Sunucuya SSH ile bağlanıp Docker kur:**
+1. Provision a small Linux VM (e.g., Ubuntu 24.04, 1–2 vCPU, 2 GB RAM) on **PlusClouds Compute Cloud** with ports **80** and **443** open.
+2. Point your target DNS `A` record to the server IP (e.g., `ai-marketing.plusclouds.com -> <SERVER_IP>`). For external customer CNAMEs with Caddy On-Demand TLS, keep the record **DNS-Only** (unproxied) or use Cloudflare for SaaS.
+3. Install Docker and launch the stack:
    ```bash
    curl -fsSL https://get.docker.com | sh
-   ```
-4. **Projeyi çek, `.env` dosyasını ayarla ve tek komutla ayağa kaldır:**
-   ```bash
    git clone https://github.com/tuywin/ai-marketing-router.git
    cd ai-marketing-router
    cp .env.example .env
-   nano .env   # ROUTER_API_KEY, CNAME_TARGET, ACME_EMAIL değerlerini düzenle
-
+   # Edit .env and set ROUTER_API_KEY, CNAME_TARGET, and ACME_EMAIL
    docker compose up -d --build
    ```
-5. **Sağlık ve Redis kontrolü:**
+4. Verify health and Redis connectivity:
    ```bash
    curl -s http://127.0.0.1:8080/api/v1/health
    ```
-   Çıktıda `"cache": {"backend": "redis", ...}` görünüyorsa **Caddy + FastAPI + Redis** canlıdır!
+   Confirm `"cache": {"backend": "redis", ...}` in the response.
 
 ---
 
-## Kullanım (CLI ve HTTP REST)
+## CLI & HTTP REST Usage
 
-### 1. Müşteri Domain’i (CNAME) Kaydetme & DNS Doğrulama
+### 1. Register and Verify a Customer Domain (CNAME)
 ```bash
-# Domain ekle (müşteriye verilecek CNAME talimatını döner)
-./router-ctl domain add go.musteri.com --tenant "Müşteri A.Ş." --default-slug startup-tr --api-key "$ROUTER_API_KEY"
+# Add domain (returns the exact CNAME record to give the customer)
+./router-ctl domain add go.customer.com --tenant "Acme Corp" --default-slug startup-tr --api-key "$ROUTER_API_KEY"
 
-# Müşteri DNS'inde CNAME (go.musteri.com -> ai-marketing.plusclouds.com) ekledikten sonra doğrula:
-./router-ctl domain verify go.musteri.com --api-key "$ROUTER_API_KEY"
+# Verify live DNS CNAME (go.customer.com -> ai-marketing.plusclouds.com)
+./router-ctl domain verify go.customer.com --api-key "$ROUTER_API_KEY"
 
-# Caddy On-Demand TLS kapısının izin verdiğini teyit et:
-./router-ctl tls-check go.musteri.com
+# Check the Caddy On-Demand TLS gate
+./router-ctl tls-check go.customer.com
 ```
 
-### 2. Component 1 (`ai-landing-page-agent`)’tan Çekip Yayınlama
+### 2. Pull & Publish Directly from Component 1 (`ai-landing-page-agent`)
 ```bash
 ./router-ctl publish-from-agent \
-  --host go.musteri.com \
+  --host go.customer.com \
   --slug startup-tr \
   --agent-slug eaglet-leadocean-glm53 \
   --agent-url http://127.0.0.1:8000 \
@@ -75,45 +87,37 @@ Router API (FastAPI :8080)
   --api-key "$ROUTER_API_KEY"
 ```
 
-### 3. Doğrudan HTML Dosyası Yayınlama & Tekil Cache Temizleme (Purge)
+### 3. Publish Raw HTML or Purge Cache
 ```bash
-# HTML yayınla (Redis cache otomatik güncellenir)
-./router-ctl publish --host go.musteri.com --slug startup-tr --html-file ./page.html --default --api-key "$ROUTER_API_KEY"
+# Publish standalone HTML (automatically warms/updates Redis cache)
+./router-ctl publish --host go.customer.com --slug startup-tr --html-file ./page.html --default --api-key "$ROUTER_API_KEY"
 
-# Sadece o sayfanın Redis cache'ini temizle
-./router-ctl purge --host go.musteri.com --slug startup-tr --api-key "$ROUTER_API_KEY"
+# Purge a single (host, slug) cache entry (omit --slug to purge the entire domain)
+./router-ctl purge --host go.customer.com --slug startup-tr --api-key "$ROUTER_API_KEY"
 ```
 
-### Temel REST API Uçları
-| Metot | Uç | Açıklama |
-|---|---|---|
-| `GET` | `/api/v1/health` | Sağlık ve Redis cache durumu |
-| `GET` | `/internal/tls/allow?domain=...` | Caddy On-Demand TLS güvenlik kapısı (`200` / `403`) |
-| `POST` | `/api/v1/domains` | Müşteri domain’i ekle + CNAME talimatı al |
-| `POST` | `/api/v1/domains/{host}/verify` | Canlı DNS CNAME / A kaydı doğrula |
-| `POST` | `/api/v1/pages/publish` | Ham HTML’i `(host, slug)` altına yayınla ve cache’le |
-| `POST` | `/api/v1/pages/publish-from-agent` | Component 1 Agent’tan çekip yayınla |
-| `POST` | `/api/v1/cache/purge` | Tekil `(host, slug)` veya tüm `host/*` cache temizliği |
-| `GET` | `/api/v1/stats` | Domain, yayın ve cache hit istatistikleri |
-| `GET` | `/{slug}` | Gelen `Host` header’ına göre Redis cache’ten HTML sunar |
+### API Documentation
+* **Full Markdown Reference:** [`docs/API.md`](./docs/API.md)
+* **OpenAPI 3.1 Spec (Postman / Insomnia / n8n):** [`docs/openapi.json`](./docs/openapi.json)
+* **Live Swagger UI:** https://ai-marketing.plusclouds.com/docs
+* **Live ReDoc:** https://ai-marketing.plusclouds.com/redoc
 
 ---
 
-### Tam API Dokümantasyonu
-* **Markdown Referans:** [`docs/API.md`](./docs/API.md)
-* **OpenAPI 3.1 JSON (Postman / n8n import):** [`docs/openapi.json`](./docs/openapi.json)
-* **Canlı Swagger UI:** `https://ai-marketing.plusclouds.com/docs`
-* **Canlı ReDoc:** `https://ai-marketing.plusclouds.com/redoc`
+## Local Development (Without Docker)
 
----
-
-## Lokal Test (Docker Olmadan)
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
 
-# Başka terminalde otomatik smoke test:
+# Run the automated end-to-end smoke test in another terminal:
 ./scripts/smoke-test.sh
 ```
-*(Lokal modda Redis çalışmıyorsa otomatik bellek içi fallback devreye girer; Docker Compose içinde gerçek Redis 7 Alpine kullanılır.)*
+*(When Redis is unavailable locally, the cache layer falls back gracefully to an in-memory store. In Docker Compose, Redis 7 Alpine is used.)*
+
+---
+
+## About the Author
+
+Built by **Emir Yıldız** ([@tuywin](https://github.com/tuywin)) as part of a hands-on engineering collaboration with **[PlusClouds](https://plusclouds.com)** focused on AI-driven growth automation, **Eaglet**, and **LeadOcean**.

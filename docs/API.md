@@ -1,98 +1,100 @@
-# API Dokümantasyonu — AI Marketing Router (Component 2)
+# API Documentation — AI Marketing Router (Component 2)
 
-**Canlı Base URL:** `https://ai-marketing.plusclouds.com`
-**İnteraktif Swagger UI:** `https://ai-marketing.plusclouds.com/docs`
+**Live Base URL:** `https://ai-marketing.plusclouds.com`
+**Interactive Swagger UI:** `https://ai-marketing.plusclouds.com/docs`
 **ReDoc:** `https://ai-marketing.plusclouds.com/redoc`
-**OpenAPI 3.1 Şeması (Postman / Insomnia / n8n import):** [`docs/openapi.json`](./openapi.json) veya `/openapi.json`
+**OpenAPI 3.1 Spec (Postman / Insomnia / n8n):** [`docs/openapi.json`](./openapi.json) or `/openapi.json`
 
-> **Önemli Not (Cloudflare WAF):** Eğer alan adı Cloudflare Proxy (turuncu bulut) arkasındaysa, dışarıdan içinde `<script>` geçen ham HTML `POST` istekleri WAF tarafından `403` ile engellenebilir. Üretim ortamında harici müşteri CNAME’lerinin doğrudan Caddy On-Demand TLS alabilmesi ve publish isteklerinin engellenmemesi için DNS kaydının **DNS-Only (gri bulut)** olması veya publish çağrılarının iç ağ/localhost (`http://127.0.0.1:8080`) üzerinden yapılması önerilir.
+> **Cloudflare WAF Note:** If the domain sits behind an orange-cloud Cloudflare proxy, external `POST` requests containing raw HTML (`<script>`) may be blocked with `403` by Cloudflare WAF. For production multi-tenant CNAMEs and direct Caddy On-Demand TLS issuance, configure the `CNAME_TARGET` DNS record as **DNS-Only (grey cloud)**, or route publish calls over the internal network (`http://127.0.0.1:8080`).
 
 ---
 
-## Kimlik Doğrulama (Authentication)
-`.env` içinde `ROUTER_API_KEY` tanımlıysa tüm yönetim uçları (`/api/v1/*`, hariç: `/api/v1/health`) yetkilendirme ister:
+## Authentication
+
+When `ROUTER_API_KEY` is set in `.env`, all management endpoints under `/api/v1/*` (except `/api/v1/health`) require:
 
 ```http
 Authorization: Bearer <ROUTER_API_KEY>
 ```
-Alternatif başlık:
+Alternative header:
 ```http
 X-API-Key: <ROUTER_API_KEY>
 ```
+When `ROUTER_API_KEY` is empty, authentication is disabled for local development.
 
 ---
 
-## Uç Nokta Özeti
+## Endpoint Summary
 
-| Metot | Uç | Auth | Açıklama |
+| Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/v1/health` | Hayır | Servis durumu, `cname_target` ve Redis cache backend bilgisi |
-| `GET` | `/internal/tls/allow?domain=...` | Hayır *(internal)* | Caddy On-Demand TLS güvenlik kapısı (`200` izin / `403` ret) |
-| `POST` | `/api/v1/domains` | Evet | Yeni müşteri custom domain’i (CNAME) kaydeder |
-| `GET` | `/api/v1/domains` | Evet | Tüm kayıtlı domain’leri, doğrulama durumlarını ve hit sayılarını listeler |
-| `GET` | `/api/v1/domains/{host}` | Evet | Tek domain detayı ve altında yayınlanmış sayfalar |
-| `PATCH` | `/api/v1/domains/{host}` | Evet | `tenant_name`, `default_slug`, `active`, `verified` günceller |
-| `POST` | `/api/v1/domains/{host}/verify` | Evet | Canlı DNS CNAME / A kaydı doğrulaması çalıştırır |
-| `DELETE` | `/api/v1/domains/{host}` | Evet | Domain’i, tüm sayfalarını ve Redis cache kayıtlarını siler |
-| `POST` | `/api/v1/pages/publish` | Evet | Ham HTML’i `(host, slug)` altına yayınlar ve Redis’i günceller |
-| `POST` | `/api/v1/pages/publish-from-agent` | Evet | Component 1 (`ai-landing-page-agent`)’tan çekip yayınlar |
-| `GET` | `/api/v1/pages?host=...` | Evet | Yayınlanmış tüm sayfaları (isteğe bağlı host filtreli) listeler |
-| `DELETE` | `/api/v1/pages/{host}/{slug}` | Evet | Sayfayı siler ve Redis key’ini temizler |
-| `POST` | `/api/v1/cache/purge` | Evet | Tekil `(host, slug)` veya tüm `host/*` Redis cache temizliği |
-| `GET` | `/api/v1/stats` | Evet | Redis hit/miss, domain sayısı ve yayın istatistikleri |
-| `GET` | `/{slug}` | Hayır | Gelen `Host` header’ına göre Redis’ten canlı HTML sunar |
+| `GET` | `/api/v1/health` | No | Service health, `cname_target`, and Redis cache backend status |
+| `GET` | `/internal/tls/allow?domain=...` | No *(internal)* | Caddy On-Demand TLS security gate (`200` allow / `403` deny) |
+| `POST` | `/api/v1/domains` | Yes | Register a customer custom domain (CNAME) |
+| `GET` | `/api/v1/domains` | Yes | List registered domains, verification status, and hit counts |
+| `GET` | `/api/v1/domains/{host}` | Yes | Get domain details and all published pages under that host |
+| `PATCH` | `/api/v1/domains/{host}` | Yes | Update `tenant_name`, `default_slug`, `active`, or `verified` |
+| `POST` | `/api/v1/domains/{host}/verify` | Yes | Run live DNS CNAME / A-record verification against `CNAME_TARGET` |
+| `DELETE` | `/api/v1/domains/{host}` | Yes | Delete a domain, its pages, and purge its Redis cache entries |
+| `POST` | `/api/v1/pages/publish` | Yes | Publish raw HTML under `(host, slug)` and update Redis cache |
+| `POST` | `/api/v1/pages/publish-from-agent` | Yes | Pull a generated page from Component 1 (`ai-landing-page-agent`) and publish |
+| `GET` | `/api/v1/pages?host=...` | Yes | List published pages (optionally filtered by host) |
+| `DELETE` | `/api/v1/pages/{host}/{slug}` | Yes | Delete a published page and purge its Redis cache key |
+| `POST` | `/api/v1/cache/purge` | Yes | Purge a single `(host, slug)` or all `host/*` Redis cache keys |
+| `GET` | `/api/v1/stats` | Yes | Redis hit/miss stats, domain count, and page metrics |
+| `GET` | `/{slug}` | No | Serve cached HTML by matching `Host` header and path slug |
 
 ---
 
-## Detaylı Uç Örnekleri
+## Endpoint Examples
 
-### 1. Müşteri Domain’i Ekle — `POST /api/v1/domains`
+### 1. Register a Custom Domain — `POST /api/v1/domains`
 ```bash
 curl -X POST "https://ai-marketing.plusclouds.com/api/v1/domains" \
   -H "Authorization: Bearer $ROUTER_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "host": "go.musteri.com",
-    "tenant_name": "Müşteri A.Ş.",
+    "host": "go.customer.com",
+    "tenant_name": "Acme Corp",
     "default_slug": "startup-tr",
     "verify_now": false
   }'
 ```
-**Yanıt (`200 OK`):**
+**Response (`200 OK`):**
 ```json
 {
   "domain": {
-    "host": "go.musteri.com",
-    "tenant_name": "Müşteri A.Ş.",
+    "host": "go.customer.com",
+    "tenant_name": "Acme Corp",
     "default_slug": "startup-tr",
     "verified": false,
     "active": true
   },
   "dns_instructions": {
     "type": "CNAME",
-    "host": "go.musteri.com",
+    "host": "go.customer.com",
     "value": "ai-marketing.plusclouds.com"
   },
   "dns_check": null
 }
 ```
 
-### 2. DNS CNAME Doğrula — `POST /api/v1/domains/{host}/verify`
+### 2. Verify DNS CNAME — `POST /api/v1/domains/{host}/verify`
 ```bash
-curl -X POST "https://ai-marketing.plusclouds.com/api/v1/domains/go.musteri.com/verify" \
+curl -X POST "https://ai-marketing.plusclouds.com/api/v1/domains/go.customer.com/verify" \
   -H "Authorization: Bearer $ROUTER_API_KEY"
 ```
-CNAME (veya A kaydı IP eşleşmesi) tutarsa `verified: true` yapılır ve Caddy On-Demand TLS o domain için otomatik HTTPS sertifikası çıkarmaya başlar.
+When the CNAME (or resolved A record) matches `CNAME_TARGET`, `verified` is set to `true` and Caddy is permitted to issue a TLS certificate on the next HTTPS request.
 
-### 3. Caddy On-Demand TLS Güvenlik Kapısı — `GET /internal/tls/allow`
-Caddy, yeni bir `Host` için Let’s Encrypt sertifikası almadan önce bu uca sorar:
-* Kayıtsız veya doğrulanmamış domain → `403 Forbidden`
-* `CNAME_TARGET` veya doğrulanmış aktif domain → `200 OK` (`allowed:allowed`)
+### 3. Caddy On-Demand TLS Gate — `GET /internal/tls/allow`
+Called internally by Caddy before requesting a Let's Encrypt certificate:
+* Unregistered, inactive, or unverified domain → `403 Forbidden`
+* `CNAME_TARGET` or verified active domain → `200 OK` (`allowed:allowed`)
 
-### 4. Ham HTML Yayınla — `POST /api/v1/pages/publish`
+### 4. Publish Raw HTML — `POST /api/v1/pages/publish`
 ```json
 {
-  "host": "go.musteri.com",
+  "host": "go.customer.com",
   "slug": "startup-tr",
   "html": "<!DOCTYPE html>...",
   "campaign_tag": "startup_tr_pilot",
@@ -100,12 +102,12 @@ Caddy, yeni bir `Host` için Let’s Encrypt sertifikası almadan önce bu uca s
   "set_as_default": true
 }
 ```
-Redis key’i (`lp:go.musteri.com:startup-tr`) anında güncellenir (invalidate + warm).
+Immediately invalidates and warms the Redis key `lp:go.customer.com:startup-tr`.
 
-### 5. Component 1 Agent’tan Çekip Yayınla — `POST /api/v1/pages/publish-from-agent`
+### 5. Publish Directly from Component 1 — `POST /api/v1/pages/publish-from-agent`
 ```json
 {
-  "host": "go.musteri.com",
+  "host": "go.customer.com",
   "slug": "startup-tr",
   "agent_slug": "eaglet-leadocean-glm53",
   "agent_url": "http://127.0.0.1:8000",
@@ -115,25 +117,23 @@ Redis key’i (`lp:go.musteri.com:startup-tr`) anında güncellenir (invalidate 
 }
 ```
 
-### 6. Tekil Cache Temizleme — `POST /api/v1/cache/purge`
+### 6. Purge Cache — `POST /api/v1/cache/purge`
 ```json
 {
-  "host": "go.musteri.com",
+  "host": "go.customer.com",
   "slug": "startup-tr"
 }
 ```
-*(Tüm domain’deki sayfaları temizlemek için `slug` boş bırakılır.)*
+*(Omit or leave `slug` empty to purge all cached pages under `host`.)*
 
 ---
 
-## Canlı Sunum Yanıt Başlıkları (`GET /{slug}`)
-Ziyaretçi `https://go.musteri.com/startup-tr` (veya `default_slug` tanımlıysa `/`) açtığında dönen başlıca header’lar:
-
+## Public Serving Response Headers (`GET /{slug}`)
 ```http
 HTTP/2 200
 x-cache: HIT
 x-cache-backend: redis
-x-tenant-host: go.musteri.com
+x-tenant-host: go.customer.com
 x-tenant-slug: startup-tr
 x-serve-ms: 4.54
 x-powered-by: PlusClouds-AI-Marketing-Router
@@ -142,11 +142,11 @@ via: 1.1 Caddy
 
 ---
 
-## Hata Kodları
-| Kod | Anlamı |
+## Error Codes
+| Status | Meaning |
 |---|---|
-| `400` | Eksik/geçersiz parametre (örn. `agent_url` boş) |
-| `401` | Geçersiz veya eksik `ROUTER_API_KEY` |
-| `403` | `/internal/tls/allow` — domain kayıtlı değil, pasif veya DNS’i doğrulanmamış |
-| `404` | Domain veya yayınlanmış kampanya sayfası bulunamadı |
-| `502` | `publish-from-agent` sırasında Component 1 Agent sunucusuna ulaşılamadı |
+| `400` | Missing or invalid parameter (e.g., `agent_url` not configured) |
+| `401` | Missing or invalid `ROUTER_API_KEY` |
+| `403` | `/internal/tls/allow` — domain is unregistered, inactive, or unverified |
+| `404` | Domain or published landing page not found |
+| `502` | Failed to reach Component 1 (`ai-landing-page-agent`) during `publish-from-agent` |

@@ -20,8 +20,8 @@ def _clean_slug(slug: str) -> str:
 
 class CacheLayer:
     """
-    Production'da Redis 7 kullanır; Redis erişilemiyorsa (örn. lokal unit test)
-    otomatik in-memory sözlüğe düşerek kesintisiz çalışır.
+    Uses Redis 7 in production; falls back gracefully to an in-memory dict
+    when Redis is unavailable (e.g., local unit testing).
     """
 
     def __init__(self, redis_url: str, ttl_seconds: int):
@@ -321,7 +321,7 @@ class RouterStore:
         clean_slug = _clean_slug(slug)
         now = _now_iso()
 
-        # Domain yoksa otomatik kaydet (verified=False)
+        # Auto-register domain as unverified if it does not exist yet
         if not self.get_domain(clean_host):
             self.upsert_domain(clean_host, default_slug=clean_slug if set_as_default else "")
         elif set_as_default:
@@ -349,7 +349,7 @@ class RouterStore:
                 (clean_host, clean_slug, html, campaign_tag, version, source_version, created_at, now),
             )
 
-        # Tekil cache güncellemesi (invalidate + warm)
+        # Single-key cache update (invalidate + warm)
         key = self.cache.page_key(clean_host, clean_slug)
         self.cache.set(key, html)
 

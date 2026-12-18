@@ -1,4 +1,4 @@
-# Lokal geliştirme için SSL olmadan Caddy testi (port 8090)
+# Local development Caddy config without TLS (port 8090)
 :8090 {
 	encode zstd gzip
 	reverse_proxy router-api:8080 {
