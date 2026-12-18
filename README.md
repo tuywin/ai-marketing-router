@@ -99,6 +99,14 @@ Router API (FastAPI :8080)
 
 ---
 
+### Tam API Dokümantasyonu
+* **Markdown Referans:** [`docs/API.md`](./docs/API.md)
+* **OpenAPI 3.1 JSON (Postman / n8n import):** [`docs/openapi.json`](./docs/openapi.json)
+* **Canlı Swagger UI:** `https://ai-marketing.plusclouds.com/docs`
+* **Canlı ReDoc:** `https://ai-marketing.plusclouds.com/redoc`
+
+---
+
 ## Lokal Test (Docker Olmadan)
 ```bash
 python3 -m venv .venv
